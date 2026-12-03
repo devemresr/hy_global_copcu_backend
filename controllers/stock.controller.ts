@@ -55,7 +55,10 @@ const reportFilters = z.object({
 			.enum(['all', 'purchase', 'restock', 'complete', 'partial'])
 			.default('all'),
 	),
-	productType: z.enum(['EMMC', 'EMCP', 'IPHONE', 'TABLET']).optional(),
+	productType: z
+		.string()
+		.refine((type) => Object.hasOwn(ORDER_PRODUCT_TYPES, type))
+		.optional(),
 	memoryGb: z.coerce.number().int().min(8).max(1024).optional(),
 });
 

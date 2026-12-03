@@ -1,5 +1,6 @@
 import { reportPeriodRange } from '../util/reportScheduleTime';
 import { z } from 'zod';
+import { ORDER_PRODUCT_TYPES } from '../constants/orderProducts.constant';
 import { orderQuerySchema } from './order.schema';
 import { numericFieldsFor } from './numericFilters.schema';
 import { ValidationError } from '../errors/HttpError';
@@ -68,7 +69,10 @@ const extraFilters = z.object({
 			'partial-sales',
 		])
 		.optional(),
-	productType: z.enum(['EMMC', 'EMCP', 'IPHONE', 'TABLET']).optional(),
+	productType: z
+		.string()
+		.refine((type) => Object.hasOwn(ORDER_PRODUCT_TYPES, type))
+		.optional(),
 	memoryGb: z.number().int().min(8).max(1024).optional(),
 	investorId: z.string().uuid().optional(),
 	group: z.enum(['purchase', 'sale', 'other', 'investment']).optional(),

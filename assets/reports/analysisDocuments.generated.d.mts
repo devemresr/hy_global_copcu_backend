@@ -1,4 +1,10 @@
 import type { TDocumentDefinitions } from 'pdfmake/interfaces';
+export function setProductCatalog(
+	products: Record<
+		string,
+		{ label: string; requiresMemorySize: boolean; active?: boolean }
+	>,
+): void;
 export function purchaseReportDocument(
 	data: unknown,
 	filters: unknown,

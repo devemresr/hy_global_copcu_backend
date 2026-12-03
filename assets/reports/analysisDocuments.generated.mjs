@@ -7,7 +7,31 @@ var PURCHASE_PRODUCT_TYPES = {
 	IPHONE: { label: 'iPhone', requiresMemorySize: false },
 	TABLET: { label: 'Tablet', requiresMemorySize: false },
 };
-var PURCHASE_PRODUCT_TYPE_ORDER = ['EMMC', 'EMCP', 'IPHONE', 'TABLET'];
+var PURCHASE_PRODUCT_TYPE_ORDER = Object.keys(PURCHASE_PRODUCT_TYPES);
+var PURCHASE_TYPE_LABELS = Object.fromEntries(
+	Object.entries(PURCHASE_PRODUCT_TYPES).map(([type, product]) => [
+		type,
+		product.label,
+	]),
+);
+function setProductCatalog(products) {
+	for (const key of Object.keys(PURCHASE_PRODUCT_TYPES))
+		delete PURCHASE_PRODUCT_TYPES[key];
+	Object.assign(PURCHASE_PRODUCT_TYPES, products);
+	PURCHASE_PRODUCT_TYPE_ORDER.splice(
+		0,
+		PURCHASE_PRODUCT_TYPE_ORDER.length,
+		...Object.keys(products),
+	);
+	for (const key of Object.keys(PURCHASE_TYPE_LABELS))
+		delete PURCHASE_TYPE_LABELS[key];
+	Object.assign(
+		PURCHASE_TYPE_LABELS,
+		Object.fromEntries(
+			Object.entries(products).map(([type, product]) => [type, product.label]),
+		),
+	);
+}
 var PURCHASE_QUANTITY_UNIT_LABELS = {
 	piece: 'adet',
 	kg: 'kg',
@@ -16,8 +40,10 @@ var PURCHASE_QUANTITY_UNIT_LABELS = {
 
 // ../frontend/src/app/helpers/purchaseChoices.helper.ts
 function compareProductChoices(a, b) {
-	const memoryA = PURCHASE_PRODUCT_TYPES[a.type].requiresMemorySize,
-		memoryB = PURCHASE_PRODUCT_TYPES[b.type].requiresMemorySize;
+	const memoryA =
+			PURCHASE_PRODUCT_TYPES[a.type]?.requiresMemorySize ?? a.memoryGb != null,
+		memoryB =
+			PURCHASE_PRODUCT_TYPES[b.type]?.requiresMemorySize ?? b.memoryGb != null;
 	return (
 		Number(memoryB) - Number(memoryA) ||
 		(memoryA && memoryB ? (a.memoryGb ?? 0) - (b.memoryGb ?? 0) : 0) ||
@@ -81,15 +107,10 @@ var NUMERIC_FIELDS = {
 	sellingPriceG: 'Birim sat\u0131\u015F fiyat\u0131 (TL/g)',
 };
 function numericFilterLabel(filter) {
-	const names = {
-		EMMC: 'eMMC',
-		EMCP: 'eMCP',
-		IPHONE: 'iPhone',
-		TABLET: 'Tablet',
-	};
+	const names = PURCHASE_TYPE_LABELS;
 	const scope = filter.productType
 		? names[filter.productType] +
-			(filter.productType === 'EMMC' || filter.productType === 'EMCP'
+			(PURCHASE_PRODUCT_TYPES[filter.productType]?.requiresMemorySize
 				? filter.memoryGb === void 0
 					? ' \xB7 t\xFCm boyutlar'
 					: ' \xB7 ' + filter.memoryGb + ' GB'
@@ -105,12 +126,7 @@ function numericFilterLabel(filter) {
 
 // ../frontend/src/app/helpers/reportFilterSummary.helper.ts
 function reportFilterSummary(filters, names = {}) {
-	const productNames = {
-		EMMC: 'eMMC',
-		EMCP: 'eMCP',
-		IPHONE: 'iPhone',
-		TABLET: 'Tablet',
-	};
+	const productNames = PURCHASE_TYPE_LABELS;
 	const movements = {
 		'all-movements': 'T\xFCm hareketler',
 		'purchase-entries': 'Al\u0131\u015Flar',
@@ -263,7 +279,10 @@ function istanbulToday(now = /* @__PURE__ */ new Date()) {
 
 // ../frontend/src/app/helpers/purchaseProduct.helper.ts
 function formatPurchaseProduct(line) {
-	const product = PURCHASE_PRODUCT_TYPES[line.type];
+	const product = PURCHASE_PRODUCT_TYPES[line.type] ?? {
+		label: line.type,
+		requiresMemorySize: line.memoryGb != null,
+	};
 	return `${product.label}${(line.requiresMemorySize ?? product.requiresMemorySize) && line.memoryGb != null ? ` \u2013 ${line.memoryGb === 1024 ? '1 TB' : `${line.memoryGb} GB`}` : ''}`;
 }
 function formatPurchaseQuantity(quantity, quantityUnit = 'piece') {
@@ -332,21 +351,21 @@ function purchaseReportDocument(data, filters, _charts) {
 				margin: [0, 10, 0, 4],
 			},
 			/* Graph content temporarily disabled.
-			...(charts.length
-				? [
-						{
-							text: 'Özet ve grafikler rapora dahil edilen alışları kapsar. Tutar grafiği yalnızca işlem yapılan günleri gösterir.',
-							color: '#555555',
-							margin: [0, 8, 0, 12],
-						} satisfies Content,
-					]
-				: []),
+                  ...(charts.length
+                      ? [
+                              {
+                                  text: 'Özet ve grafikler rapora dahil edilen alışları kapsar. Tutar grafiği yalnızca işlem yapılan günleri gösterir.',
+                                  color: '#555555',
+                                  margin: [0, 8, 0, 12],
+                              } satisfies Content,
+                          ]
+                      : []),
       */
 			/* Graphs and date visualizations temporarily disabled.
-			...pdfChartsSection(charts),
-			...charts
-				.filter((chart) => chart.kind === 'daily' && chart.view)
-				.flatMap((chart) => purchaseDatePdf(data.timeline ?? [], chart.view!)),
+                  ...pdfChartsSection(charts),
+                  ...charts
+                      .filter((chart) => chart.kind === 'daily' && chart.view)
+                      .flatMap((chart) => purchaseDatePdf(data.timeline ?? [], chart.view!)),
       */
 			...(missingListPrices.length
 				? [
@@ -796,4 +815,9 @@ function stockSaleReportDocument(data, filters) {
 		}),
 	};
 }
-export { purchaseReportDocument, reportFilterSummary, stockSaleReportDocument };
+export {
+	purchaseReportDocument,
+	reportFilterSummary,
+	setProductCatalog,
+	stockSaleReportDocument,
+};

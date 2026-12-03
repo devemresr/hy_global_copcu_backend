@@ -1,4 +1,6 @@
 import express from 'express';
+import productTypeRoutes from './routes/productTypeRoutes';
+import { loadProductCatalog } from './services/productCatalog.service';
 import type { ErrorRequestHandler } from 'express';
 import { HttpError } from './errors/HttpError';
 import { handleHttpError } from './errors/handleHttpError';
@@ -33,6 +35,19 @@ app.use(cookieParser());
 app.use(express.urlencoded({ extended: false }));
 
 app.use(apiLimiter);
+app.use(async (req, _res, next) => {
+	if (!/^\/(product-types|orders|stock|finance|admins)(\/|$)/.test(req.path)) {
+		next();
+		return;
+	}
+	try {
+		await loadProductCatalog();
+		next();
+	} catch (error) {
+		next(error);
+	}
+});
+app.use(productTypeRoutes());
 app.use(authRoutes());
 app.use(itemRoutes());
 app.use(itemRuleRoutes());

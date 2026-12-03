@@ -1,4 +1,5 @@
 import { Item } from '../models/Item';
+import { ORDER_PRODUCT_TYPES } from '../constants/orderProducts.constant';
 import type { PriceUnit } from '../schemas/item.schema';
 
 // Match the common catalog price per size, currency and quantity basis.
@@ -18,8 +19,17 @@ export async function loadPurchasePrices() {
 	>();
 	for (const item of items) {
 		const type = item.bellekTipi?.trim().toUpperCase();
-		if ((type !== 'EMMC' && type !== 'EMCP') || item.depolama == null) continue;
-		const memoryGb = item.depolama * (item.depolamaBirimi === 'TB' ? 1024 : 1);
+		if (
+			!type ||
+			!ORDER_PRODUCT_TYPES[type] ||
+			ORDER_PRODUCT_TYPES[type].active === false
+		)
+			continue;
+		const requiresMemorySize = ORDER_PRODUCT_TYPES[type].requiresMemorySize;
+		if (requiresMemorySize && item.depolama == null) continue;
+		const memoryGb = requiresMemorySize
+			? item.depolama! * (item.depolamaBirimi === 'TB' ? 1024 : 1)
+			: '-';
 		const unit = item.fiyatBirimi ?? 'piece';
 		const quantityUnit = unit === 'piece' ? 'piece' : 'kg';
 		const key = type + ':' + memoryGb + ':' + quantityUnit;
@@ -59,12 +69,9 @@ export async function loadPurchasePrices() {
 }
 
 export async function loadOrderPurchasePricing() {
-	const prices: Record<string, Record<string, number>> = {
-		EMMC: {},
-		EMCP: {},
-		IPHONE: {},
-		TABLET: {},
-	};
+	const prices: Record<string, Record<string, number>> = Object.fromEntries(
+		Object.keys(ORDER_PRODUCT_TYPES).map((type) => [type, {}]),
+	);
 	const unitPrices: Record<
 		string,
 		Record<string, Partial<Record<PriceUnit, number>>>

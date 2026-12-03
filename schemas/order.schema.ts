@@ -7,7 +7,15 @@ import {
 
 export const orderLineSchema = z
 	.object({
-		type: z.enum(['EMCP', 'EMMC', 'IPHONE', 'TABLET']),
+		type: z
+			.string()
+			.regex(/^[A-Z][A-Z0-9_]{0,39}$/)
+			.refine(
+				(type) =>
+					Object.hasOwn(ORDER_PRODUCT_TYPES, type) &&
+					ORDER_PRODUCT_TYPES[type].active !== false,
+				'Geçerli bir ürün türü seçin.',
+			),
 		quantity: z.number().finite().positive().max(1_000_000).multipleOf(0.001),
 		quantityUnit: z.enum(ORDER_QUANTITY_UNITS).default('piece'),
 		totalPriceOverride: z
@@ -43,7 +51,7 @@ export const orderLineSchema = z
 	.strict()
 	.superRefine((line, context) => {
 		if (
-			ORDER_PRODUCT_TYPES[line.type].requiresMemorySize &&
+			ORDER_PRODUCT_TYPES[line.type]?.requiresMemorySize &&
 			line.memoryGb == null
 		)
 			context.addIssue({
@@ -52,7 +60,7 @@ export const orderLineSchema = z
 				message: 'Bu ürün için bellek boyutu seçin.',
 			});
 		if (
-			!ORDER_PRODUCT_TYPES[line.type].requiresMemorySize &&
+			!ORDER_PRODUCT_TYPES[line.type]?.requiresMemorySize &&
 			line.memoryGb != null
 		)
 			context.addIssue({

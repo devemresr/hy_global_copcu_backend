@@ -323,7 +323,7 @@ function compareProductChoices(
 	a: { type: string; memoryGb?: number | null },
 	b: { type: string; memoryGb?: number | null },
 ) {
-	const order = ['EMMC', 'EMCP', 'IPHONE', 'TABLET'];
+	const order = Object.keys(ORDER_PRODUCT_TYPES);
 	const memoryA =
 		ORDER_PRODUCT_TYPES[a.type as keyof typeof ORDER_PRODUCT_TYPES]
 			.requiresMemorySize;

@@ -18,7 +18,10 @@ export async function writeInventorySnapshot(
 	target = inventorySnapshotPath(),
 ): Promise<{ exportedAt: Date; itemCount: number }> {
 	const snapshot = await withCatalogRead(async () => {
-		const docs = await Item.find({ deletedAt: null })
+		const docs = await Item.find({
+			deletedAt: null,
+			hiddenFromCustomers: { $ne: true },
+		})
 			.select(
 				'uretici ram eslesmeTuru bellekTipi sorgulananDeger model depolama depolamaBirimi fiyat paraBirimi fiyatBirimi',
 			)

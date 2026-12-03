@@ -1,6 +1,7 @@
 // env must be the first import: it validates process.env before any other
 // module is evaluated, and exits the process if anything is missing.
 import env from './config/env';
+import { loadProductCatalog } from './services/productCatalog.service';
 import { createServer, type Server } from 'node:http';
 import app from './app';
 import { connectDB, disconnectDB } from './config/db';
@@ -32,6 +33,7 @@ export async function startServer(httpServer: Server): Promise<Server> {
 	log.info('MongoDB connected');
 
 	await initVersionState();
+	await loadProductCatalog();
 	startTransactionEmails();
 	startReportSchedules();
 	startInventorySnapshots();

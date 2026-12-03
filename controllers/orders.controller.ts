@@ -64,9 +64,7 @@ export const createOrder = async (
 				ORDER_PRODUCT_TYPES[line.type].requiresMemorySize;
 			const memoryGb = requiresMemorySize ? line.memoryGb! : null;
 			const catalogPrice =
-				memoryGb !== null
-					? prices.unitPrices[line.type]?.[memoryGb]?.[line.quantityUnit]
-					: undefined;
+				prices.unitPrices[line.type]?.[memoryGb ?? '-']?.[line.quantityUnit];
 			const originalUnitPrice = catalogPrice ?? line.manualListPrice ?? null;
 			const unitPrice =
 				line.totalPriceOverride === undefined

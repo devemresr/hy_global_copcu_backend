@@ -1,4 +1,8 @@
-import { reportFilterSummary } from '../../assets/reports/analysisDocuments.generated.mjs';
+import {
+	reportFilterSummary,
+	setProductCatalog,
+} from '../../assets/reports/analysisDocuments.generated.mjs';
+import { loadProductCatalog } from '../productCatalog.service';
 import { Investor } from '../../models/Investor';
 import { Bayi } from '../../models/Bayi';
 import { umamiReportReceipt } from './umamiReport.service';
@@ -24,6 +28,7 @@ export async function scheduledReportReceipt(
 ): Promise<OperationReceipt> {
 	if (schedule.source === 'umami')
 		return umamiReportReceipt(schedule, runId, now);
+	setProductCatalog(await loadProductCatalog());
 	const report = parseAnalysisReportUrl(schedule.analysisUrl);
 	const query = { ...report.filters };
 	if (

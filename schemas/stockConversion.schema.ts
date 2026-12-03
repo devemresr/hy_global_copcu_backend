@@ -61,7 +61,7 @@ export const storedStockConversionLineSchema = stockConversionLineSchema
 		orderId: z.string().min(1),
 		bayiId: z.string().default(''),
 		bayiName: z.string().default(''),
-		type: z.enum(['EMMC', 'EMCP', 'IPHONE', 'TABLET']),
+		type: z.string().regex(/^[A-Z][A-Z0-9_]{0,39}$/),
 		memoryGb: z.number().nullable().default(null),
 		sourceQuantity: z.number().positive(),
 		targetQuantity: z.number().positive(),

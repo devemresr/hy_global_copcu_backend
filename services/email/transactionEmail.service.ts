@@ -17,9 +17,11 @@ import { sendEmail } from './emailSender.service';
 import { automaticEmailEnabled } from './emailPreferences.service';
 import {
 	purchaseReportDocument,
+	setProductCatalog,
 	stockSaleReportDocument,
 } from '../../assets/reports/analysisDocuments.generated.mjs';
 import type { Content, TDocumentDefinitions } from 'pdfmake/interfaces';
+import { loadProductCatalog } from '../productCatalog.service';
 
 pdfMake.addVirtualFileSystem(fonts);
 const log = logger.child({ module: 'transactionEmail' });
@@ -80,6 +82,7 @@ export async function sendReceiptEmail(
 		throw new ValidationError('Geçerli rapor alıcıları ayarlayın.');
 	let document: TDocumentDefinitions;
 	if (receipt.analysisPdf) {
+		setProductCatalog(await loadProductCatalog());
 		const report = receipt.analysisPdf;
 		document =
 			report.kind === 'purchase'

@@ -52,7 +52,9 @@ export const createItemSchema = editableItemFieldsSchema.partial({
 });
 
 // A PATCH only ever sends the fields it's actually changing.
-export const updateItemSchema = editableItemFieldsSchema.partial();
+export const updateItemSchema = editableItemFieldsSchema
+	.partial()
+	.extend({ hiddenFromCustomers: z.boolean().optional() });
 
 // Capped at 1000 ids mostly as abuse/typo insurance - BulkEditPanel's filter
 // conditions could in principle match far more rows than anyone actually

@@ -52,6 +52,7 @@ const itemSchema = new Schema<TimeStampedItem>(
 		version: { type: Number, required: true, default: 0, index: true },
 		// Soft delete, so GET /items/changes can report a removal.
 		deletedAt: { type: Date, default: null },
+		hiddenFromCustomers: { type: Boolean, default: false },
 	},
 	{ timestamps: true, collection: 'items' },
 );
@@ -59,6 +60,7 @@ const itemSchema = new Schema<TimeStampedItem>(
 export const Item = mongoose.model<TimeStampedItem>('Item', itemSchema);
 
 export type ItemData = {
+	hiddenFromCustomers?: boolean;
 	uretici?: string | null;
 	ram?: string | null;
 	eslesmeTuru?: string | null;
