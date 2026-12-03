@@ -3,6 +3,7 @@ import { editableItemFieldsSchema } from './item.schema';
 
 const fields = [
 	'model',
+	'tooltipText',
 	'bellekTipi',
 	'depolama',
 	'depolamaBirimi',

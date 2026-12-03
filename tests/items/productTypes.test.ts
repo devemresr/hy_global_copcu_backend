@@ -18,6 +18,54 @@ async function headAdmin() {
 	return 'Bearer ' + (await loginAndGetTokens()).accessToken;
 }
 describe('product type catalog', () => {
+	it('stores optional tooltip text, includes it in snapshots and allows clearing it', async () => {
+		const auth = await headAdmin();
+		const created = await request(app)
+			.post('/items')
+			.set('Authorization', auth)
+			.send({
+				model: 'iPhone',
+				bellekTipi: 'IPHONE',
+				tooltipText: '  Farklı modeller arasında ayrım yapılmaz.  ',
+			})
+			.expect(201);
+		const id = created.body.item._id;
+		expect(created.body.item.tooltipText).toBe(
+			'Farklı modeller arasında ayrım yapılmaz.',
+		);
+		const snapshotPath = join(tmpdir(), `tooltip-${randomUUID()}.json`);
+		try {
+			await writeInventorySnapshot(snapshotPath);
+			const snapshot = JSON.parse(await readFile(snapshotPath, 'utf8'));
+			expect(snapshot.items[0].tooltipText).toBe(
+				'Farklı modeller arasında ayrım yapılmaz.',
+			);
+		} finally {
+			await unlink(snapshotPath).catch(() => {});
+		}
+		const updated = await request(app)
+			.patch('/items/' + id)
+			.set('Authorization', auth)
+			.send({ tooltipText: 'Yeni bilgi' })
+			.expect(200);
+		expect(updated.body.item.tooltipText).toBe('Yeni bilgi');
+		await request(app)
+			.patch('/items/' + id)
+			.set('Authorization', auth)
+			.send({ tooltipText: null })
+			.expect(200);
+		expect((await Item.findById(id).lean())?.tooltipText).toBeNull();
+		await request(app)
+			.patch('/items/' + id)
+			.set('Authorization', auth)
+			.send({ tooltipText: 'x'.repeat(2001) })
+			.expect(400);
+		await request(app)
+			.post('/items')
+			.set('Authorization', auth)
+			.send({ model: 'Tablet', bellekTipi: 'TABLET' })
+			.expect(201);
+	});
 	it('persists per-item visibility and soft deletion without changing its product type', async () => {
 		const auth = await headAdmin();
 		const item = await Item.create({

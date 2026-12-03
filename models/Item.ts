@@ -18,6 +18,7 @@ const itemSchema = new Schema<TimeStampedItem>(
 		bellekTipi: { type: String, required: false },
 		sorgulananDeger: { type: String, required: false },
 		model: { type: String, required: true, index: true },
+		tooltipText: { type: String, trim: true, maxlength: 2000, default: null },
 		depolama: {
 			type: Number,
 			required: false,
@@ -60,6 +61,7 @@ const itemSchema = new Schema<TimeStampedItem>(
 export const Item = mongoose.model<TimeStampedItem>('Item', itemSchema);
 
 export type ItemData = {
+	tooltipText?: string | null;
 	hiddenFromCustomers?: boolean;
 	uretici?: string | null;
 	ram?: string | null;

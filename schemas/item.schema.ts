@@ -22,6 +22,7 @@ export type StorageUnit = z.infer<typeof storageUnitSchema>;
 // (depolamaBirimi/paraBirimi) rather than one combined string like "128GB".
 export const editableItemFieldsSchema = z.object({
 	model: z.string().trim().min(1, 'Model girin.'),
+	tooltipText: z.string().trim().max(2000).nullable().optional(),
 	bellekTipi: z.string().trim().min(1).nullable().optional(),
 	depolama: z
 		.number()

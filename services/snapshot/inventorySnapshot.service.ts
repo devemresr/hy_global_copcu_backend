@@ -23,7 +23,7 @@ export async function writeInventorySnapshot(
 			hiddenFromCustomers: { $ne: true },
 		})
 			.select(
-				'uretici ram eslesmeTuru bellekTipi sorgulananDeger model depolama depolamaBirimi fiyat paraBirimi fiyatBirimi',
+				'uretici ram eslesmeTuru bellekTipi sorgulananDeger model tooltipText depolama depolamaBirimi fiyat paraBirimi fiyatBirimi',
 			)
 			.sort({ model: 1, _id: 1 })
 			.lean();
@@ -36,6 +36,7 @@ export async function writeInventorySnapshot(
 				bellekTipi: doc.bellekTipi ?? null,
 				sorgulananDeger: doc.sorgulananDeger ?? null,
 				model: doc.model,
+				tooltipText: doc.tooltipText ?? null,
 				depolama: doc.depolama ?? null,
 				depolamaBirimi: doc.depolamaBirimi ?? 'GB',
 				fiyat: doc.fiyat ?? null,
