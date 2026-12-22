@@ -297,7 +297,7 @@ async function insertStockSale(
 	input: StockSaleInput,
 	userId: string,
 	editing?: StoredRestock,
-) {
+): Promise<{ operation: StoredRestock; isNew: boolean }> {
 	const state = await loadStock(editing?.requestId);
 	const signature = (
 		lines: {
@@ -473,7 +473,16 @@ async function insertStockSale(
 			{ returnDocument: 'after', runValidators: true },
 		);
 		if (!legacy) throw new ConflictError('Satış bulunamadı.');
-		return { operation: editing, isNew: false };
+		return {
+			operation: {
+				...editing,
+				mode: legacy.mode,
+				lines: [legacy.toObject()],
+				totalRevenue: legacy.revenue,
+				totalCostOfGoods: legacy.costOfGoods,
+			},
+			isNew: false,
+		};
 	}
 	const operation = await StockRestock.create(data);
 	return { operation: operation.toObject(), isNew: true };
@@ -483,7 +492,8 @@ export async function reviseSale(
 	input: StockSaleInput,
 	existing: StoredRestock,
 ) {
-	await insertStockSale(input, String(existing.createdBy), existing);
+	return (await insertStockSale(input, String(existing.createdBy), existing))
+		.operation;
 }
 export function recordStockSale(input: StockSaleInput, userId: string) {
 	return withStockWrite(() => insertStockSale(input, userId));

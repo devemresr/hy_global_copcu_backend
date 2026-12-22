@@ -23,6 +23,10 @@ export const LOG_ACTIONS = {
 	STOCK_RESTOCK_PARTIAL: 'stock:restock_partial',
 	STOCK_PRICE_UPDATE: 'stock:price_update',
 	STOCK_PURCHASE_CREATE: 'stock:purchase_create',
+	STOCK_PURCHASE_UPDATE: 'stock:purchase_update',
+	STOCK_PURCHASE_DELETE: 'stock:purchase_delete',
+	STOCK_SALE_UPDATE: 'stock:sale_update',
+	STOCK_SALE_DELETE: 'stock:sale_delete',
 	STOCK_CONVERSION_CREATE: 'stock:conversion_create',
 } as const;
 
@@ -102,6 +106,7 @@ const logEventSchema = new Schema<TimeStampedLogEvent>(
 		investorId: { type: String, default: null },
 		investorName: { type: String, default: null },
 		fields: { type: [fieldChangeSchema], default: [] },
+		tradeSnapshot: { type: Schema.Types.Mixed },
 		// Shared by every row a single bulk request touches (see
 		// items.controller.ts's bulkUpdateItems), null for anything else - lets
 		// listLogEvents group a bulk edit's N per-row entries back into the one
@@ -135,6 +140,7 @@ export type LogEventData = {
 	investorId?: string | null;
 	investorName?: string | null;
 	fields: FieldChange[];
+	tradeSnapshot?: { before: object; after: object | null };
 	batchId?: string | null;
 	version?: number | null;
 };

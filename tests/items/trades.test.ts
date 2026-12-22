@@ -4,7 +4,12 @@ import { randomUUID } from 'node:crypto';
 import app from '../../app';
 import { Bayi } from '../../models/Bayi';
 import { User } from '../../models/User';
-import { ORDER_ROUTES, STOCK_ROUTES } from '../../routes/routes.constant';
+import { LogEvent } from '../../models/LogEvent';
+import {
+	LOG_EVENTS_ROUTES,
+	ORDER_ROUTES,
+	STOCK_ROUTES,
+} from '../../routes/routes.constant';
 import { loginAndGetTokens } from '../helpers';
 import { sendEmail } from '../../services/email/emailSender.service';
 import { loadStock } from '../../services/stock.service';
@@ -153,26 +158,91 @@ it('edits purchases and sales, rejects stale writes, and restores inventory on v
 		.expect(201);
 	const converted = await row('purchase');
 	const conversionId = randomUUID();
-	await request(app)
-		.post('/stock/conversions')
-		.set('Authorization', auth)
-		.send({
-			requestId: conversionId,
-			lines: [
-				{
-					sourceLotId: converted.id + ':0',
-					fromQuantity: 2,
-					fromUnit: 'piece',
-					toUnit: 'g',
-					toQuantity: 500,
-				},
-			],
-		})
-		.expect(201);
+	const convert = () =>
+		request(app)
+			.post('/stock/conversions')
+			.set('Authorization', auth)
+			.send({
+				requestId: conversionId,
+				lines: [
+					{
+						sourceLotId: converted.id + ':0',
+						fromQuantity: 2,
+						fromUnit: 'piece',
+						toUnit: 'g',
+						toQuantity: 500,
+					},
+				],
+			});
+	await convert().expect(201);
+	await convert().expect(200);
 	const blocked = await request(app)
 		.post(history + 'purchase/' + converted.id + '/code')
 		.set('Authorization', auth)
 		.send({ revision: converted.revision })
 		.expect(409);
 	expect(blocked.body.message).toContain(conversionId.slice(-8));
+	const audit = await LogEvent.find({
+		tradeSnapshot: { $exists: true },
+	}).lean();
+	expect(audit).toHaveLength(5);
+	const admin = await User.findOne().orFail();
+	for (const event of audit) {
+		expect(String(event.adminId)).toBe(String(admin._id));
+		expect(event.adminUsername).toBe(admin.username);
+		expect(event.createdAt).toBeInstanceOf(Date);
+	}
+	const purchaseEvent = audit.find((e) => e.action === 'stock:purchase_update');
+	expect(String(purchaseEvent?.entityId)).toBe(unchanged.id);
+	expect(purchaseEvent).toMatchObject({
+		tradeSnapshot: { before: { total: 36 }, after: { total: 60 } },
+		fields: expect.arrayContaining([
+			{ field: 'Toplam alış (TL)', previousValue: 36, newValue: 60 },
+		]),
+	});
+	expect(
+		audit.find((e) => e.action === 'stock:purchase_delete')?.tradeSnapshot,
+	).toMatchObject({ before: { lines: [{ quantity: 5 }] }, after: null });
+	const saleEdits = audit.filter((e) => e.action === 'stock:sale_update');
+	expect(saleEdits).toHaveLength(2);
+	expect(
+		saleEdits.find((e) => e.fields.some((f) => f.newValue === 55))
+			?.tradeSnapshot,
+	).toMatchObject({
+		before: { totalRevenue: 75 },
+		after: { totalRevenue: 55 },
+	});
+	expect(
+		audit.find((e) => e.action === 'stock:sale_delete')?.tradeSnapshot,
+	).toMatchObject({
+		before: { requestId: edited.id, totalRevenue: 55 },
+		after: null,
+	});
+	const { body } = await request(app)
+		.get(LOG_EVENTS_ROUTES.LIST)
+		.query({ bayiId })
+		.set('Authorization', auth)
+		.expect(200);
+	expect(
+		body.events.filter(
+			(e: { action: string }) => e.action === 'stock:conversion_create',
+		),
+	).toMatchObject([
+		{
+			fields: [
+				{ newValue: conversionId },
+				{
+					previousValue: '2 adet',
+					newValue: expect.stringContaining(converted.id),
+				},
+			],
+		},
+	]);
+	for (const event of audit) {
+		const listed = body.events.find(
+			(e: { _id: string }) => e._id === String(event._id),
+		);
+		expect(listed).toBeDefined();
+		expect(listed).not.toHaveProperty('tradeSnapshot');
+	}
 });

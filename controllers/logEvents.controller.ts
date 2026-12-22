@@ -74,10 +74,13 @@ export const listLogEvents = async (
 						'investor',
 						'stock_purchase',
 						'stock_restock',
+						'stock_conversion',
 						'finance_entry',
 					],
 				},
-			}).lean();
+			})
+				.select('-tradeSnapshot')
+				.lean();
 			const ids = candidates
 				.filter((event) => {
 					const party = identity(event);
@@ -97,6 +100,7 @@ export const listLogEvents = async (
 				latestCreatedAt: Date;
 			}>([
 				...filter,
+				{ $project: { tradeSnapshot: 0 } },
 				{ $sort: { createdAt: -1 } },
 				{
 					$group: {

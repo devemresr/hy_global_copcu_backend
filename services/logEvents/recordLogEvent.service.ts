@@ -3,6 +3,7 @@ import type {
 	LogAction,
 	LogEntityType,
 	FieldChange,
+	LogEventData,
 } from '../../models/LogEvent';
 import logger from '../../util/logger';
 
@@ -21,6 +22,7 @@ type RecordLogEventInput = {
 	investorId?: string | null;
 	investorName?: string | null;
 	fields: FieldChange[];
+	tradeSnapshot?: LogEventData['tradeSnapshot'];
 	// Shared across every recordLogEvent call from the same bulk request - see
 	// LogEvent model's own comment.
 	batchId?: string | null;
@@ -35,6 +37,14 @@ export async function recordLogEvent(
 	try {
 		await LogEvent.create(input);
 	} catch (error) {
-		log.error({ err: error, ...input }, 'Failed to record log event');
+		log.error(
+			{
+				err: error,
+				action: input.action,
+				entityKey: input.entityKey,
+				adminId: input.adminId,
+			},
+			'Failed to record log event',
+		);
 	}
 }

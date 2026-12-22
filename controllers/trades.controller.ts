@@ -30,6 +30,10 @@ import {
 } from '../errors/HttpError';
 import { handleHttpError } from '../errors/handleHttpError';
 import logger from '../util/logger';
+import {
+	logPurchaseChange,
+	logSaleChange,
+} from '../services/logEvents/tradeLog.service';
 
 function linkedStock(
 	state: Awaited<ReturnType<typeof loadStock>>,
@@ -128,8 +132,9 @@ export async function changeTrade(req: Request, res: Response) {
 				: z.string().uuid()
 		).parse(req.params.id);
 		const expected = z.string().length(64).parse(req.body?.revision);
-		const user = await User.findById(userId).select('email').lean();
+		const user = await User.findById(userId).select('email username').lean();
 		if (!user) throw new UnauthorizedError();
+		const actor = { adminId: userId, adminUsername: user.username };
 		const target = [user.email, kind, id, expected].join('/');
 		const check = (record: unknown) => {
 			if (!record) throw new NotFoundError('İşlem');
@@ -178,6 +183,7 @@ export async function changeTrade(req: Request, res: Response) {
 				const sale = state.book.operations.find((s) => s.requestId === id);
 				if (!sale) throw new NotFoundError('Satış');
 				check(sale);
+				let updated: StoredRestock | null = null;
 				if (deleting) {
 					verify();
 					const result = await StockRestock.deleteOne({ _id: id });
@@ -190,8 +196,9 @@ export async function changeTrade(req: Request, res: Response) {
 						...req.body.input,
 						requestId: id,
 					});
-					await reviseSale(input, sale);
+					updated = await reviseSale(input, sale);
 				}
+				await logSaleChange(actor, sale, updated, state.lots);
 				return;
 			}
 			const original = await Order.findById(id).lean();
@@ -253,7 +260,9 @@ export async function changeTrade(req: Request, res: Response) {
 			}
 			if (!replacement) {
 				verify();
-				await Order.deleteOne({ _id: id });
+				const result = await Order.deleteOne({ _id: id });
+				if (!result.deletedCount) throw new NotFoundError('Alış');
+				await logPurchaseChange(actor, original, null);
 			} else {
 				const { name, bayiId, bayiPhone, lines, unitTotals, total, quantity } =
 					replacement;
@@ -275,7 +284,7 @@ export async function changeTrade(req: Request, res: Response) {
 							: Math.round((line.unitPrice - line.originalUnitPrice) * 100) /
 								100;
 				}
-				await Order.updateOne(
+				const updated = await Order.findOneAndUpdate(
 					{ _id: id },
 					{
 						$set: {
@@ -288,8 +297,10 @@ export async function changeTrade(req: Request, res: Response) {
 							quantity,
 						},
 					},
-					{ runValidators: true },
-				);
+					{ runValidators: true, returnDocument: 'after' },
+				).lean();
+				if (!updated) throw new NotFoundError('Alış');
+				await logPurchaseChange(actor, original, updated);
 			}
 		});
 		logger.info(
