@@ -85,7 +85,7 @@ export function withStockWrite<T>(write: () => Promise<T>): Promise<T> {
 	);
 	return result;
 }
-export async function loadStock() {
+export async function loadStock(excludeSaleId?: string) {
 	const [legacySales, restocks, orders, parties, conversions] =
 		await Promise.all([
 			StockSale.find().lean(),
@@ -105,11 +105,13 @@ export async function loadStock() {
 			createdBy: sale.createdBy,
 		})),
 		...restocks,
-	].sort(
-		(a, b) =>
-			a.createdAt.getTime() - b.createdAt.getTime() ||
-			a.requestId.localeCompare(b.requestId),
-	);
+	]
+		.filter((operation) => operation.requestId !== excludeSaleId)
+		.sort(
+			(a, b) =>
+				a.createdAt.getTime() - b.createdAt.getTime() ||
+				a.requestId.localeCompare(b.requestId),
+		);
 	const sales = operations.flatMap((operation) =>
 		operation.lines.map((line) => ({
 			...line,
@@ -269,8 +271,34 @@ export function nextStockEventTime(
 	return new Date(Math.max(Date.now(), latest + 1));
 }
 
-async function insertStockSale(input: StockSaleInput, userId: string) {
-	const state = await loadStock();
+function distributeRevenue(
+	parts: SupplierSale[],
+	quantity: number,
+	revenue: number,
+) {
+	// Allocate integer cents without losing or inventing money on rounding.
+	const cents = Math.round(revenue * 100);
+	const shares = parts.map((part, index) => ({
+		index,
+		exact: (cents * part.quantity) / quantity,
+	}));
+	let remaining = cents;
+	for (const share of shares) {
+		const floor = Math.floor(share.exact);
+		parts[share.index].revenue = floor;
+		remaining -= floor;
+	}
+	shares.sort((a, b) => (b.exact % 1) - (a.exact % 1) || a.index - b.index);
+	for (let index = 0; index < remaining; index++)
+		parts[shares[index % shares.length].index].revenue++;
+	for (const part of parts) part.revenue /= 100;
+}
+async function insertStockSale(
+	input: StockSaleInput,
+	userId: string,
+	editing?: StoredRestock,
+) {
+	const state = await loadStock(editing?.requestId);
 	const signature = (
 		lines: {
 			type: string;
@@ -288,6 +316,8 @@ async function insertStockSale(input: StockSaleInput, userId: string) {
 			)
 			.sort()
 			.join('|');
+	if (editing && signature(editing.lines) === signature(input.lines))
+		throw new ValidationError('Satışta değişiklik yapılmadı.');
 	const existing = state.book.operations.find(
 		(operation) => operation.requestId === input.requestId,
 	);
@@ -306,8 +336,22 @@ async function insertStockSale(input: StockSaleInput, userId: string) {
 		const quantity = rounded(
 			normalizedQuantity(inputLine.quantity, inputLine.quantityUnit),
 		);
+		// A revenue correction must not change historical lot allocations or cost.
+		const previous = editing?.lines.find(
+			(line) =>
+				stockProductKey(line) === stockProductKey(inputLine) &&
+				(line.bayiId ?? null) === (inputLine.bayiId ?? null) &&
+				line.quantity === quantity,
+		);
+		if (previous) {
+			const suppliers = previous.suppliers?.map((part) => ({ ...part }));
+			if (suppliers?.length)
+				distributeRevenue(suppliers, quantity, inputLine.revenue);
+			return { ...previous, suppliers, revenue: inputLine.revenue };
+		}
 		const available = state.lots.filter(
 			(lot) =>
+				(!editing || lot.createdAt <= editing.createdAt) &&
 				stockProductKey(lot) === stockProductKey(inputLine) &&
 				(!inputLine.bayiId || lot.bayiId === inputLine.bayiId) &&
 				lot.remaining > 0,
@@ -321,6 +365,7 @@ async function insertStockSale(input: StockSaleInput, userId: string) {
 		if (quantity > totalAvailable + 0.0000001)
 			throw new ValidationError(`${label}: miktar mevcut stoğu aşamaz.`);
 		if (
+			!editing &&
 			input.mode === 'complete' &&
 			Math.abs(quantity - totalAvailable) > 0.0000001
 		)
@@ -358,22 +403,7 @@ async function insertStockSale(input: StockSaleInput, userId: string) {
 				costOfGoods: rounded((value / stock) * quantity),
 			};
 		});
-		// Allocate integer cents without losing or inventing money on rounding.
-		const cents = Math.round(inputLine.revenue * 100);
-		const shares = parts.map((part, index) => ({
-			index,
-			exact: (cents * part.quantity) / quantity,
-		}));
-		let remaining = cents;
-		for (const share of shares) {
-			const floor = Math.floor(share.exact);
-			parts[share.index].revenue = floor;
-			remaining -= floor;
-		}
-		shares.sort((a, b) => (b.exact % 1) - (a.exact % 1) || a.index - b.index);
-		for (let index = 0; index < remaining; index++)
-			parts[shares[index % shares.length].index].revenue++;
-		for (const part of parts) part.revenue /= 100;
+		distributeRevenue(parts, quantity, inputLine.revenue);
 		const costOfGoods = rounded(
 			parts.reduce((sum, part) => sum + part.costOfGoods, 0),
 		);
@@ -405,19 +435,55 @@ async function insertStockSale(input: StockSaleInput, userId: string) {
 			})),
 		);
 	// Validate every row before this single insert: a bad row cannot partially save.
-	const operation = await StockRestock.create({
+	const data = {
 		_id: input.requestId,
 		requestId: input.requestId,
-		mode: input.mode,
+		// A corrected full sale can leave stock behind.
+		mode:
+			editing && lines.some((line) => (line.remainingQuantity ?? 0) > 0)
+				? ('partial' as const)
+				: input.mode,
 		lines,
 		totalRevenue: rounded(lines.reduce((sum, line) => sum + line.revenue, 0)),
 		totalCostOfGoods: rounded(
 			lines.reduce((sum, line) => sum + line.costOfGoods, 0),
 		),
-		createdAt: nextStockEventTime(state),
-		createdBy: userId,
-	});
+		createdAt: editing?.createdAt ?? nextStockEventTime(state),
+		createdBy: editing?.createdBy ?? userId,
+	};
+	if (editing) {
+		const operation = await StockRestock.findOneAndUpdate(
+			{ _id: input.requestId },
+			{
+				$set: {
+					lines,
+					mode: data.mode,
+					totalRevenue: data.totalRevenue,
+					totalCostOfGoods: data.totalCostOfGoods,
+				},
+			},
+			{ returnDocument: 'after', runValidators: true },
+		);
+		if (operation) return { operation: operation.toObject(), isNew: false };
+		if (lines.length !== 1)
+			throw new ValidationError('Eski satışlar tek satır içermelidir.');
+		const legacy = await StockSale.findOneAndUpdate(
+			{ _id: input.requestId },
+			{ $set: { ...lines[0], mode: data.mode } },
+			{ returnDocument: 'after', runValidators: true },
+		);
+		if (!legacy) throw new ConflictError('Satış bulunamadı.');
+		return { operation: editing, isNew: false };
+	}
+	const operation = await StockRestock.create(data);
 	return { operation: operation.toObject(), isNew: true };
+}
+// Called inside the same stock write queue as the revision check.
+export async function reviseSale(
+	input: StockSaleInput,
+	existing: StoredRestock,
+) {
+	await insertStockSale(input, String(existing.createdBy), existing);
 }
 export function recordStockSale(input: StockSaleInput, userId: string) {
 	return withStockWrite(() => insertStockSale(input, userId));

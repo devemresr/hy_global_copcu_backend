@@ -53,61 +53,9 @@ export const createOrder = async (
 		const adminId = requireUserId(req);
 		const actor = await User.findById(adminId).select('username').lean();
 		if (!actor) throw new UnauthorizedError();
-		const bayi = await Bayi.findById(input.bayiId).select('name phone').lean();
-		if (!bayi)
-			throw new ValidationError(
-				'Seçilen bayi bulunamadı. Bayi listesini yenileyip tekrar seçin.',
-			);
-		const prices = await loadOrderPurchasePricing();
-		const lines = input.lines.map((line) => {
-			const requiresMemorySize =
-				ORDER_PRODUCT_TYPES[line.type].requiresMemorySize;
-			const memoryGb = requiresMemorySize ? line.memoryGb! : null;
-			const catalogPrice =
-				prices.unitPrices[line.type]?.[memoryGb ?? '-']?.[line.quantityUnit];
-			const originalUnitPrice = catalogPrice ?? line.manualListPrice ?? null;
-			const unitPrice =
-				line.totalPriceOverride === undefined
-					? (line.unitPriceOverride ?? originalUnitPrice)
-					: line.totalPriceOverride / line.quantity;
-			if (unitPrice !== null && unitPrice > 1_000_000)
-				throw new ValidationError('Birim fiyat 1.000.000 TL değerini aşamaz.');
-			if (unitPrice === null)
-				throw new ValidationError(
-					`${ORDER_PRODUCT_TYPES[line.type].label}${memoryGb === null ? '' : ` / ${memoryGb} GB`}: ${line.quantityUnit === 'piece' ? 'adet' : line.quantityUnit} birim fiyatını girin.`,
-				);
-			return {
-				type: line.type,
-				memoryGb,
-				requiresMemorySize,
-				quantityUnit: line.quantityUnit,
-				quantity: line.quantity,
-				originalUnitPrice,
-				unitPrice,
-				priceAdjustment:
-					originalUnitPrice === null
-						? null
-						: Math.round((unitPrice - originalUnitPrice) * 100) / 100,
-				total:
-					line.totalPriceOverride ??
-					Math.round(unitPrice * line.quantity * 100) / 100,
-			};
-		});
-		const unitTotals = { piece: 0, kg: 0, g: 0 };
-		for (const line of lines)
-			unitTotals[line.quantityUnit] =
-				Math.round((unitTotals[line.quantityUnit] + line.quantity) * 1000) /
-				1000;
-		const order = new Order({
-			name: bayi.name,
-			bayiId: bayi._id,
-			bayiPhone: bayi.phone,
-			lines,
-			unitTotals,
-			total: Math.round(lines.reduce((s, l) => s + l.total, 0) * 100) / 100,
-			quantity: unitTotals.piece,
-			createdBy: requireUserId(req),
-		});
+		const order = await buildOrder(input, adminId);
+		const lines = order.lines;
+
 		const warnings = await withStockWrite(async () => {
 			const claims = await checkPurchaseWarnings(
 				input.bayiId,
@@ -124,11 +72,11 @@ export const createOrder = async (
 			action: LOG_ACTIONS.STOCK_PURCHASE_CREATE,
 			entityType: LOG_ENTITY_TYPES.STOCK_PURCHASE,
 			entityId: String(order._id),
-			bayiId: String(bayi._id),
-			bayiName: bayi.name,
-			entityKey: `${bayi.name} · ${lines.map((line) => `${ORDER_PRODUCT_TYPES[line.type].label}${line.memoryGb === null ? '' : ` ${line.memoryGb} GB`}`).join(', ')}`,
+			bayiId: String(order.bayiId),
+			bayiName: order.name,
+			entityKey: `${order.name} · ${lines.map((line) => `${ORDER_PRODUCT_TYPES[line.type].label}${line.memoryGb === null ? '' : ` ${line.memoryGb} GB`}`).join(', ')}`,
 			fields: [
-				{ field: 'bayiName', previousValue: null, newValue: bayi.name },
+				{ field: 'bayiName', previousValue: null, newValue: order.name },
 				...lines.flatMap((line) => {
 					const label = `${ORDER_PRODUCT_TYPES[line.type].label}${line.memoryGb === null ? '' : ` ${line.memoryGb} GB`}`;
 					const unit =
@@ -496,3 +444,64 @@ export const listOrders = async (
 		handleHttpError(error, res, logger);
 	}
 };
+
+export async function buildOrder(
+	input: ReturnType<typeof createOrderSchema.parse>,
+	adminId: string,
+) {
+	const bayi = await Bayi.findById(input.bayiId).select('name phone').lean();
+	if (!bayi)
+		throw new ValidationError(
+			'Seçilen bayi bulunamadı. Bayi listesini yenileyip tekrar seçin.',
+		);
+	const prices = await loadOrderPurchasePricing();
+	const lines = input.lines.map((line) => {
+		const requiresMemorySize =
+			ORDER_PRODUCT_TYPES[line.type].requiresMemorySize;
+		const memoryGb = requiresMemorySize ? line.memoryGb! : null;
+		const catalogPrice =
+			prices.unitPrices[line.type]?.[memoryGb ?? '-']?.[line.quantityUnit];
+		const originalUnitPrice = catalogPrice ?? line.manualListPrice ?? null;
+		const unitPrice =
+			line.totalPriceOverride === undefined
+				? (line.unitPriceOverride ?? originalUnitPrice)
+				: line.totalPriceOverride / line.quantity;
+		if (unitPrice !== null && unitPrice > 1_000_000)
+			throw new ValidationError('Birim fiyat 1.000.000 TL değerini aşamaz.');
+		if (unitPrice === null)
+			throw new ValidationError(
+				`${ORDER_PRODUCT_TYPES[line.type].label}${memoryGb === null ? '' : ` / ${memoryGb} GB`}: ${line.quantityUnit === 'piece' ? 'adet' : line.quantityUnit} birim fiyatını girin.`,
+			);
+		return {
+			type: line.type,
+			memoryGb,
+			requiresMemorySize,
+			quantityUnit: line.quantityUnit,
+			quantity: line.quantity,
+			originalUnitPrice,
+			unitPrice,
+			priceAdjustment:
+				originalUnitPrice === null
+					? null
+					: Math.round((unitPrice - originalUnitPrice) * 100) / 100,
+			total:
+				line.totalPriceOverride ??
+				Math.round(unitPrice * line.quantity * 100) / 100,
+		};
+	});
+	const unitTotals = { piece: 0, kg: 0, g: 0 };
+	for (const line of lines)
+		unitTotals[line.quantityUnit] =
+			Math.round((unitTotals[line.quantityUnit] + line.quantity) * 1000) / 1000;
+	const order = new Order({
+		name: bayi.name,
+		bayiId: bayi._id,
+		bayiPhone: bayi.phone,
+		lines,
+		unitTotals,
+		total: Math.round(lines.reduce((s, l) => s + l.total, 0) * 100) / 100,
+		quantity: unitTotals.piece,
+		createdBy: adminId,
+	});
+	return order;
+}
