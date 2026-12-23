@@ -1,4 +1,5 @@
 import express from 'express';
+import { motherboardRoutes } from './routes/motherboardRoutes';
 import productTypeRoutes from './routes/productTypeRoutes';
 import { loadProductCatalog } from './services/productCatalog.service';
 import type { ErrorRequestHandler } from 'express';
@@ -48,6 +49,7 @@ app.use(async (req, _res, next) => {
 	}
 });
 app.use(productTypeRoutes());
+app.use('/motherboards', motherboardRoutes);
 app.use(authRoutes());
 app.use(itemRoutes());
 app.use(itemRuleRoutes());
